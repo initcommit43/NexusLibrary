@@ -34,8 +34,8 @@ export type ListColumn =
 export interface MediaTypeDefinition {
   mediaType: MediaType
   label: string
-  /** What home calls this shelf; the header nav, library heading and profile use `label`. */
-  listLabel: string
+  /** What home adds to the in-progress shelf when a sibling type shares its verb. */
+  shelfNoun: string
   /** Lowercase media type, used in the URL. */
   slug: string
   /** What progress means here — hours played, episodes watched, chapters read. */
@@ -105,7 +105,7 @@ export const MODULES: ModuleDefinition[] = [
       {
         mediaType: 'GAME',
         label: 'Games',
-        listLabel: 'Game List',
+        shelfNoun: 'games',
         slug: 'games',
         progressLabel: 'Hours played',
         progressUnit: 'MINUTES',
@@ -131,7 +131,7 @@ export const MODULES: ModuleDefinition[] = [
       {
         mediaType: 'ANIME',
         label: 'Anime',
-        listLabel: 'Anime List',
+        shelfNoun: 'anime',
         slug: 'anime',
         progressLabel: 'Episodes',
         progressUnit: 'EPISODES',
@@ -143,7 +143,7 @@ export const MODULES: ModuleDefinition[] = [
       {
         mediaType: 'MANGA',
         label: 'Manga',
-        listLabel: 'Manga List',
+        shelfNoun: 'manga',
         slug: 'manga',
         progressLabel: 'Chapters',
         progressUnit: 'CHAPTERS',
@@ -178,7 +178,7 @@ export const MODULES: ModuleDefinition[] = [
       {
         mediaType: 'MOVIE',
         label: 'Movies',
-        listLabel: 'Movie List',
+        shelfNoun: 'movies',
         slug: 'movies',
         progressLabel: 'Progress',
         progressUnit: null,
@@ -190,7 +190,7 @@ export const MODULES: ModuleDefinition[] = [
       {
         mediaType: 'SHOW',
         label: 'TV',
-        listLabel: 'TV List',
+        shelfNoun: 'TV',
         slug: 'tv',
         progressLabel: 'Episodes',
         progressUnit: 'EPISODES',
@@ -219,7 +219,7 @@ export const MODULES: ModuleDefinition[] = [
       {
         mediaType: 'BOOK',
         label: 'Books',
-        listLabel: 'Book List',
+        shelfNoun: 'books',
         slug: 'books',
         progressLabel: 'Pages',
         progressUnit: 'PAGES',

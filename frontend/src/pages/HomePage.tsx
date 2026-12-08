@@ -44,12 +44,15 @@ import { useCurrentModule } from '../modules/useCurrentModule'
 
 /**
  * What the shelf of things you are partway through is called, in the module's own words:
- * playing a game, watching a film, reading a book. The medium is named too where a module
- * holds more than one of them, since "Watching" twice over says nothing about which is which.
+ * playing a game, watching a film, reading a book. The medium is named only where a sibling
+ * type shares the verb, since "Watching" twice over says nothing about which is which.
  */
-const inProgressTitle = (type: MediaTypeDefinition, types: number) => {
+const inProgressTitle = (type: MediaTypeDefinition, types: MediaTypeDefinition[]) => {
   const verb = statusLabelsFor(type.mediaType).IN_PROGRESS
-  return types > 1 ? `${verb} ${type.listLabel.toLowerCase()}` : verb
+  const shared = types.some(
+    (other) => other !== type && statusLabelsFor(other.mediaType).IN_PROGRESS === verb,
+  )
+  return shared ? `${verb} ${type.shelfNoun}` : verb
 }
 
 /** The fewest rows the feed is cut to, however short the column beside it happens to be. */
@@ -435,7 +438,7 @@ export const HomePage = () => {
       return [
         {
           key: `progress-${type.mediaType}`,
-          title: inProgressTitle(type, module.types.length),
+          title: inProgressTitle(type, module.types),
           items: reading.map(progressItem),
           to: `/library/${module.slug}/${type.slug}`,
           count: reading.length,
