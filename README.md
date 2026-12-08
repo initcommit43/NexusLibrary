@@ -17,11 +17,14 @@ MyAnimeList, Simkl and Goodreads.
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
 ![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-336791)
 
+<img src="docs/screenshots/library.png" alt="The anime library" width="100%">
+
 </div>
 
 ## Contents
 
 - [Why it exists](#why-it-exists)
+- [Screenshots](#screenshots)
 - [Features](#features)
 - [Architecture](#architecture)
 - [Engineering highlights](#engineering-highlights)
@@ -39,6 +42,35 @@ that do exist are mostly flat lists that don't know what a medium is.
 
 NexusLibrary brings them together in one library. Tracking, ratings, reviews and activity
 are written once and shared by every module.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/home.png" alt="Module home"><br><sub><b>Home.</b> Recent activity next to what's airing and what you're watching or reading.</sub></td>
+    <td width="50%"><img src="docs/screenshots/media-detail.png" alt="A title's detail page"><br><sub><b>Detail page.</b> Status and favourite, the provider's metadata, rankings and relations.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/browse.png" alt="Browse with filters"><br><sub><b>Browse.</b> Shelves per module, with filters from each provider.</sub></td>
+    <td width="50%"><img src="docs/screenshots/profile.png" alt="Profile page"><br><sub><b>Profile.</b> Completion and favourites, activity per day and per month.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/stats.png" alt="Stats page"><br><sub><b>Stats.</b> Per module or across all of them.</sub></td>
+    <td width="50%"><img src="docs/screenshots/settings-connections.png" alt="Connected accounts"><br><sub><b>Imports.</b> Connect Steam, AniList, MyAnimeList or Simkl, or upload a CSV.</sub></td>
+  </tr>
+</table>
+
+### Dark
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/home-dark.png" alt="Module home, dark theme"></td>
+    <td width="33%"><img src="docs/screenshots/media-detail-dark.png" alt="Detail page, dark theme"></td>
+    <td width="33%"><img src="docs/screenshots/profile-dark.png" alt="Profile page, dark theme"></td>
+  </tr>
+</table>
+
+The native phone app lives in [NexusLibrary-mobile](https://github.com/initcommit43/NexusLibrary-mobile).
 
 ## Features
 
