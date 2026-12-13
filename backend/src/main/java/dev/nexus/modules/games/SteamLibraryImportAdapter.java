@@ -1,5 +1,6 @@
 package dev.nexus.modules.games;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import dev.nexus.core.adapter.ExternalItemRef;
 import dev.nexus.core.adapter.ImportedEntry;
 import dev.nexus.core.adapter.LibraryImportAdapter;
@@ -34,7 +35,7 @@ public class SteamLibraryImportAdapter implements LibraryImportAdapter {
     @SuppressWarnings("unchecked")
     public List<ImportedEntry> pullLibrary(ExternalAccount account) {
         if (!StringUtils.hasText(properties.apiKey())) {
-            throw new SteamUnavailableException("Steam API key is not configured; set STEAM_API_KEY");
+            throw new UpstreamUnavailableException("Steam", "Steam API key is not configured; set STEAM_API_KEY");
         }
 
         Map<String, Object> body;
@@ -55,7 +56,7 @@ public class SteamLibraryImportAdapter implements LibraryImportAdapter {
                     .retrieve()
                     .body(Map.class);
         } catch (RestClientException e) {
-            throw new SteamUnavailableException("Could not reach Steam", e);
+            throw new UpstreamUnavailableException("Steam", "Could not reach Steam", e);
         }
 
         Object response = body == null ? null : body.get("response");
