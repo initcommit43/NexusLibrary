@@ -37,6 +37,7 @@ import dev.nexus.core.activity.ActivityNotFoundException;
 import dev.nexus.core.tracking.EntryNotFoundException;
 import dev.nexus.modules.anime.AniListNotConfiguredException;
 import dev.nexus.modules.anime.AniListUnavailableException;
+import dev.nexus.modules.books.OpenLibraryUnavailableException;
 import dev.nexus.modules.film.SimklNotConfiguredException;
 import dev.nexus.modules.film.SimklReconnectRequiredException;
 import dev.nexus.modules.film.SimklUnavailableException;
@@ -363,7 +364,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         SteamUnavailableException.class,
         dev.nexus.modules.anime.MalUnavailableException.class,
         TmdbUnavailableException.class,
-        SimklUnavailableException.class
+        SimklUnavailableException.class,
+        OpenLibraryUnavailableException.class
     })
     public ResponseEntity<ApiError> handleUpstreamUnavailable(RuntimeException e) {
         UpstreamUnavailableException down = (UpstreamUnavailableException) e;
