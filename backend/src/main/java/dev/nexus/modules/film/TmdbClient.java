@@ -1,14 +1,13 @@
 package dev.nexus.modules.film;
 
-import dev.nexus.core.web.OutboundRateLimiter;
+import dev.nexus.core.importing.UpstreamUnavailableException;
+import dev.nexus.core.web.UpstreamClient;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
 /**
  * Speaks TMDB's REST API. Every call is a GET carrying the v4 read token as a bearer.
@@ -24,14 +23,16 @@ public class TmdbClient {
     /** TMDB refuses a page number above this, whatever total_pages says. */
     private static final int MAX_PAGE = 500;
 
-    private final RestClient restClient;
+    private final UpstreamClient upstream;
     private final TmdbProperties properties;
-    private final OutboundRateLimiter rateLimiter;
 
     public TmdbClient(RestClient.Builder builder, TmdbProperties properties) {
-        this.restClient = builder.build();
+        // TMDB explains its own refusals — "Invalid API key: You must be granted a valid key" —
+        // and that sentence is worth more to a reader than the status code it came with.
+        this.upstream = UpstreamClient.forService("TMDB", builder.build(), properties.requestsPerSecond())
+                .wordsIn(body -> body.get("status_message"))
+                .build();
         this.properties = properties;
-        this.rateLimiter = new OutboundRateLimiter(properties.requestsPerSecond());
     }
 
     /**
@@ -182,49 +183,13 @@ public class TmdbClient {
                 : List.of();
     }
 
-    @SuppressWarnings("unchecked")
     private Optional<Map<String, Object>> get(String path, Object... uriVariables) {
         if (!properties.canSearch()) {
-            throw new TmdbUnavailableException("TMDB credentials are not configured; set TMDB_ACCESS_TOKEN");
+            throw new UpstreamUnavailableException("TMDB", "TMDB credentials are not configured; set TMDB_ACCESS_TOKEN");
         }
-        rateLimiter.acquire();
-
-        try {
-            return Optional.ofNullable(restClient
-                    .get()
-                    .uri(properties.apiBaseUrl() + path, uriVariables)
-                    .header("Authorization", "Bearer " + properties.accessToken())
-                    .accept(MediaType.APPLICATION_JSON)
-                    .exchange((request, response) -> {
-                        HttpStatusCode status = response.getStatusCode();
-                        if (status.value() == 404) {
-                            // Not an outage: the title is gone, and the caller wants an empty.
-                            return null;
-                        }
-                        if (status.isError()) {
-                            throw new TmdbUnavailableException(
-                                    "TMDB responded with " + status.value(), statusMessage(response));
-                        }
-                        return (Map<String, Object>) response.bodyTo(Map.class);
-                    }));
-        } catch (RestClientException e) {
-            throw new TmdbUnavailableException("TMDB request failed", e);
-        }
-    }
-
-    /**
-     * TMDB explains its own refusals — "Invalid API key: You must be granted a valid key" —
-     * and that sentence is worth more to a reader than the status code it came with.
-     */
-    private String statusMessage(RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse response) {
-        try {
-            Map<?, ?> body = response.bodyTo(Map.class);
-            return body != null && body.get("status_message") != null
-                    ? body.get("status_message").toString()
-                    : null;
-        } catch (RestClientException | IllegalStateException e) {
-            // An error page that is not TMDB's JSON is the gateway talking, not TMDB.
-            return null;
-        }
+        return upstream.fetch(rest -> rest.get()
+                .uri(properties.apiBaseUrl() + path, uriVariables)
+                .header("Authorization", "Bearer " + properties.accessToken())
+                .accept(MediaType.APPLICATION_JSON));
     }
 }

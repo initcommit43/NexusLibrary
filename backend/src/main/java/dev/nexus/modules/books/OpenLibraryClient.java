@@ -1,6 +1,6 @@
 package dev.nexus.modules.books;
 
-import dev.nexus.core.web.OutboundRateLimiter;
+import dev.nexus.core.web.UpstreamClient;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -8,11 +8,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
@@ -42,14 +40,15 @@ public class OpenLibraryClient {
     /** How many work keys go into one batched search. Longer URLs start being refused. */
     private static final int BATCH_SIZE = 20;
 
-    private final RestClient restClient;
+    private final UpstreamClient upstream;
     private final OpenLibraryProperties properties;
-    private final OutboundRateLimiter rateLimiter;
 
     public OpenLibraryClient(RestClient.Builder builder, OpenLibraryProperties properties) {
-        this.restClient = builder.build();
+        // Open Library answers an error with an "error" field where it says anything at all.
+        this.upstream = UpstreamClient.forService("Open Library", builder.build(), properties.requestsPerSecond())
+                .wordsIn(body -> body.get("error"))
+                .build();
         this.properties = properties;
-        this.rateLimiter = new OutboundRateLimiter(properties.requestsPerSecond());
     }
 
     /** Free-text search, the search box's path. */
@@ -308,44 +307,10 @@ public class OpenLibraryClient {
      * Handing {@code RestClient} an already-encoded string encodes it a second time and turns
      * every space in a title into {@code %2520}, which matches nothing and fails silently.
      */
-    @SuppressWarnings("unchecked")
     private Optional<Map<String, Object>> get(URI uri) {
-        rateLimiter.acquire();
-
-        try {
-            return Optional.ofNullable(restClient
-                    .get()
-                    .uri(uri)
-                    .header("User-Agent", properties.userAgent())
-                    .accept(MediaType.APPLICATION_JSON)
-                    .exchange((request, response) -> {
-                        HttpStatusCode status = response.getStatusCode();
-                        if (status.value() == 404) {
-                            // Not an outage: the work is gone, and the caller wants an empty.
-                            return null;
-                        }
-                        if (status.isError()) {
-                            throw new OpenLibraryUnavailableException(
-                                    "Open Library responded with " + status.value(), statusMessage(response));
-                        }
-                        return (Map<String, Object>) response.bodyTo(Map.class);
-                    }));
-        } catch (RestClientException e) {
-            throw new OpenLibraryUnavailableException("Open Library request failed", e);
-        }
-    }
-
-    /**
-     * Open Library answers an error with an {@code error} field where it says anything at all.
-     * Often it says nothing and serves an HTML page, which is the gateway talking rather than
-     * the service, and is not worth repeating to a reader.
-     */
-    private String statusMessage(RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse response) {
-        try {
-            Map<?, ?> body = response.bodyTo(Map.class);
-            return body != null && body.get("error") != null ? body.get("error").toString() : null;
-        } catch (RestClientException | IllegalStateException e) {
-            return null;
-        }
+        return upstream.fetch(rest -> rest.get()
+                .uri(uri)
+                .header("User-Agent", properties.userAgent())
+                .accept(MediaType.APPLICATION_JSON));
     }
 }

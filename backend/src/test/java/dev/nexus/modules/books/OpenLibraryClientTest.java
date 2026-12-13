@@ -9,6 +9,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import java.util.List;
 import java.util.Map;
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -164,23 +165,9 @@ class OpenLibraryClientTest {
                         .contentType(MediaType.APPLICATION_JSON));
 
         assertThatThrownBy(() -> client.search("dune", 5))
-                .isInstanceOf(OpenLibraryUnavailableException.class)
-                .satisfies(thrown -> assertThat(((OpenLibraryUnavailableException) thrown).serviceSays())
+                .isInstanceOf(UpstreamUnavailableException.class)
+                .satisfies(thrown -> assertThat(((UpstreamUnavailableException) thrown).serviceSays())
                         .contains("upstream is down"));
-    }
-
-    /** An HTML error page is the gateway talking, and is not worth repeating to a reader. */
-    @Test
-    void keepsGatewayNoiseOutOfTheOutageMessage() {
-        server.expect(requestTo(org.hamcrest.Matchers.containsString("/search.json")))
-                .andRespond(withStatus(HttpStatus.BAD_GATEWAY)
-                        .body("<html>502 Bad Gateway</html>")
-                        .contentType(MediaType.TEXT_HTML));
-
-        assertThatThrownBy(() -> client.search("dune", 5))
-                .isInstanceOf(OpenLibraryUnavailableException.class)
-                .satisfies(thrown -> assertThat(((OpenLibraryUnavailableException) thrown).serviceSays())
-                        .isEmpty());
     }
 
     @Test

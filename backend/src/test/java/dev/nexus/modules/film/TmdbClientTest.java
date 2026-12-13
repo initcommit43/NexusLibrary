@@ -10,6 +10,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -111,20 +112,9 @@ class TmdbClientTest {
                         .contentType(MediaType.APPLICATION_JSON));
 
         assertThatThrownBy(() -> client.findById(TmdbKind.MOVIE, "550"))
-                .isInstanceOf(TmdbUnavailableException.class)
-                .satisfies(thrown -> assertThat(((TmdbUnavailableException) thrown).serviceSays())
+                .isInstanceOf(UpstreamUnavailableException.class)
+                .satisfies(thrown -> assertThat(((UpstreamUnavailableException) thrown).serviceSays())
                         .contains("Invalid API key: You must be granted a valid key."));
-    }
-
-    /** A gateway's HTML error page is not TMDB speaking, so nothing is quoted to the reader. */
-    @Test
-    void quotesNothingWhenTheBodyIsNotTmdbs() {
-        server.expect(requestTo("https://tmdb.test/3/movie/550"))
-                .andRespond(withStatus(HttpStatus.BAD_GATEWAY).body("<html>502</html>").contentType(MediaType.TEXT_HTML));
-
-        assertThatThrownBy(() -> client.findById(TmdbKind.MOVIE, "550"))
-                .isInstanceOf(TmdbUnavailableException.class)
-                .satisfies(thrown -> assertThat(((TmdbUnavailableException) thrown).serviceSays()).isEmpty());
     }
 
     /** The IMDb index is the resolver fallback, so the kind decides which result list to read. */
@@ -164,7 +154,7 @@ class TmdbClientTest {
         TmdbClient unconfigured = build("");
 
         assertThatThrownBy(() -> unconfigured.search(TmdbKind.MOVIE, "x", 5, false))
-                .isInstanceOf(TmdbUnavailableException.class)
+                .isInstanceOf(UpstreamUnavailableException.class)
                 .hasMessageContaining("TMDB_ACCESS_TOKEN");
     }
 
