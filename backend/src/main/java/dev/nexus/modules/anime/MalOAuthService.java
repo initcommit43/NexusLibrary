@@ -2,6 +2,7 @@ package dev.nexus.modules.anime;
 
 import static dev.nexus.core.adapter.Payloads.string;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -124,7 +125,7 @@ public class MalOAuthService {
     private Tokens tokens(Map<String, Object> token, String previousRefreshToken) {
         String accessToken = string(token.get("access_token"));
         if (accessToken == null) {
-            throw new MalUnavailableException("MyAnimeList returned no access token");
+            throw new UpstreamUnavailableException(MalClient.SERVICE, "MyAnimeList returned no access token");
         }
 
         Instant expiresAt = token.get("expires_in") instanceof Number seconds
@@ -145,7 +146,7 @@ public class MalOAuthService {
                     .header("Authorization", "Bearer " + accessToken)
                     .exchange((request, response) -> {
                         if (response.getStatusCode().isError()) {
-                            throw new MalUnavailableException(
+                            throw new UpstreamUnavailableException(MalClient.SERVICE,
                                     "MyAnimeList responded with " + response.getStatusCode().value());
                         }
                         return (Map<String, Object>) response.bodyTo(Map.class);
@@ -153,11 +154,11 @@ public class MalOAuthService {
 
             String name = me == null ? null : string(me.get("name"));
             if (name == null) {
-                throw new MalUnavailableException("MyAnimeList did not identify the account");
+                throw new UpstreamUnavailableException(MalClient.SERVICE, "MyAnimeList did not identify the account");
             }
             return name;
         } catch (RestClientException e) {
-            throw new MalUnavailableException("MyAnimeList request failed", e);
+            throw new UpstreamUnavailableException(MalClient.SERVICE, "MyAnimeList request failed", e);
         }
     }
 
@@ -174,14 +175,14 @@ public class MalOAuthService {
                     .exchange((request, res) -> {
                         HttpStatusCode status = res.getStatusCode();
                         if (status.isError()) {
-                            throw new MalUnavailableException("MyAnimeList responded with " + status.value());
+                            throw new UpstreamUnavailableException(MalClient.SERVICE, "MyAnimeList responded with " + status.value());
                         }
                         return (Map<String, Object>) res.bodyTo(Map.class);
                     });
 
             return response == null ? Map.of() : response;
         } catch (RestClientException e) {
-            throw new MalUnavailableException("MyAnimeList request failed", e);
+            throw new UpstreamUnavailableException(MalClient.SERVICE, "MyAnimeList request failed", e);
         }
     }
 
