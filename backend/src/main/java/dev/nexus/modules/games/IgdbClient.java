@@ -1,15 +1,14 @@
 package dev.nexus.modules.games;
 
-import dev.nexus.core.web.OutboundRateLimiter;
+import dev.nexus.core.importing.UpstreamUnavailableException;
+import dev.nexus.core.web.UpstreamClient;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
 /**
  * Speaks IGDB's APIcalypse query language: queries are posted as plain text, not JSON.
@@ -47,16 +46,21 @@ public class IgdbClient {
                 && themes.stream().anyMatch(theme -> theme instanceof Number id && id.intValue() == EROTIC_THEME);
     }
 
-    private final RestClient restClient;
+    /** IGDB is invisible to readers; what they know is that the game database is down. */
+    static final String SERVICE = "The game database";
+
+    private final UpstreamClient upstream;
     private final IgdbAuthClient auth;
     private final IgdbProperties properties;
-    private final OutboundRateLimiter rateLimiter;
 
     public IgdbClient(RestClient.Builder builder, IgdbAuthClient auth, IgdbProperties properties) {
-        this.restClient = builder.build();
+        this.upstream = UpstreamClient.forService(SERVICE, builder.build(), properties.requestsPerSecond())
+                .onStatus(401, response -> {
+                    throw new TokenRejected();
+                })
+                .build();
         this.auth = auth;
         this.properties = properties;
-        this.rateLimiter = new OutboundRateLimiter(properties.requestsPerSecond());
     }
 
     public List<Map<String, Object>> searchGames(String query, int limit, boolean includeAdult) {
@@ -283,40 +287,33 @@ public class IgdbClient {
     }
 
     private List<Map<String, Object>> post(String body, String path) {
-        rateLimiter.acquire();
-
         try {
-            return execute(body, path, true);
-        } catch (RestClientException e) {
-            throw new IgdbUnavailableException("IGDB request failed", e);
+            return send(body, path);
+        } catch (TokenRejected first) {
+            // The token was rejected; drop it and try once with a freshly minted one.
+            auth.invalidate();
+            try {
+                return send(body, path);
+            } catch (TokenRejected again) {
+                throw new UpstreamUnavailableException(SERVICE, SERVICE + " responded with 401", 401, null);
+            }
         }
     }
 
-    @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> execute(String body, String path, boolean allowRetry) {
-        List<Map<String, Object>> response = restClient
-                .post()
-                .uri(properties.apiBaseUrl() + path)
-                .header("Client-ID", properties.clientId())
-                .header("Authorization", "Bearer " + auth.accessToken())
-                .contentType(MediaType.TEXT_PLAIN)
-                .body(body)
-                .exchange((request, clientResponse) -> {
-                    HttpStatusCode status = clientResponse.getStatusCode();
-                    if (status.value() == 401 && allowRetry) {
-                        return null;
-                    }
-                    if (status.isError()) {
-                        throw new IgdbUnavailableException("IGDB responded with " + status.value());
-                    }
-                    return (List<Map<String, Object>>) clientResponse.bodyTo(List.class);
-                });
+    private List<Map<String, Object>> send(String body, String path) {
+        return upstream.fetchList(rest -> rest.post()
+                        .uri(properties.apiBaseUrl() + path)
+                        .header("Client-ID", properties.clientId())
+                        .header("Authorization", "Bearer " + auth.accessToken())
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .body(body))
+                .orElse(List.of());
+    }
 
-        if (response == null) {
-            // The token was rejected; drop it and try once with a freshly minted one.
-            auth.invalidate();
-            return execute(body, path, false);
+    /** A 401 from IGDB means the app token expired, which is mended here rather than reported. */
+    private static final class TokenRejected extends RuntimeException {
+        TokenRejected() {
+            super(null, null, false, false);
         }
-        return response;
     }
 }

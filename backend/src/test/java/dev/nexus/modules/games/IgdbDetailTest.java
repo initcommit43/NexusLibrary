@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -174,7 +175,7 @@ class IgdbDetailTest {
     /** A second round trip, so its failure costs that one figure and never the page. */
     @Test
     void aFailedTimeToBeatLookupLeavesTheRestOfTheDetail() {
-        when(client.findTimeToBeat("1942")).thenThrow(new IgdbUnavailableException("down"));
+        when(client.findTimeToBeat("1942")).thenThrow(new UpstreamUnavailableException(IgdbClient.SERVICE, "down"));
 
         Map<String, Object> detail = detailOf(Map.of("storyline", "A story."));
 

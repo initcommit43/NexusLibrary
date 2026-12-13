@@ -6,6 +6,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import dev.nexus.core.adapter.DiscoverFilters;
 import dev.nexus.core.adapter.FilterField;
 import dev.nexus.core.domain.MediaType;
@@ -137,8 +138,8 @@ class IgdbFiltersTest {
 
     @Test
     void aFailedLookupLeavesTheRestOfTheBarStanding() {
-        when(client.genres()).thenThrow(new IgdbUnavailableException("down", new RuntimeException()));
-        when(client.platforms(IgdbFilters.PLATFORM_IDS)).thenThrow(new IgdbUnavailableException("down", new RuntimeException()));
+        when(client.genres()).thenThrow(new UpstreamUnavailableException(IgdbClient.SERVICE, "down", new RuntimeException()));
+        when(client.platforms(IgdbFilters.PLATFORM_IDS)).thenThrow(new UpstreamUnavailableException(IgdbClient.SERVICE, "down", new RuntimeException()));
 
         assertThat(adapter.discoverFilters(MediaType.GAME).stream().map(FilterField::id))
                 .containsExactly("q", "status", "year", "sort");
