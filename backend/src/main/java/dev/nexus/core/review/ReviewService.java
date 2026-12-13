@@ -30,7 +30,9 @@ public class ReviewService {
 
     @Transactional(readOnly = true)
     public Optional<Review> findFor(Long userId, Long entryId) {
-        return reviews.findByEntryIdAndUserId(entryId, userId);
+        // Through the entry, so a review of a title the reader has hidden is as hidden as the title.
+        UserEntry entry = tracking.requireOwned(entryId, userId);
+        return reviews.findByEntryIdAndUserId(entry.getId(), userId);
     }
 
     @Transactional(readOnly = true)

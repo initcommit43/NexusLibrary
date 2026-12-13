@@ -166,6 +166,28 @@ class AdultContentIntegrationTest extends PostgresIntegrationTest {
         assertThat(get("/entries/" + adultEntryId, shown).status()).isEqualTo(200);
     }
 
+    /** The review goes with its entry: hidden while the title is, back when the title is. */
+    @Test
+    void aReviewOfAHiddenTitleIsNotFound() {
+        Object entryId = http.postJson(
+                        "/entries",
+                        Map.of("source", "IGDB", "externalId", GamesTestData.EROTIC_ID, "status", "IN_PROGRESS"),
+                        "Authorization",
+                        "Bearer " + shown)
+                .body()
+                .get("id");
+        String review = "/entries/" + entryId + "/review";
+        assertThat(http.putJson(review, Map.of("body", "Notes.", "containsSpoilers", false), "Authorization", "Bearer " + shown)
+                        .status())
+                .isEqualTo(200);
+
+        setShowAdult(shown, false);
+        assertThat(get(review, shown).status()).isEqualTo(404);
+
+        setShowAdult(shown, true);
+        assertThat(get(review, shown).status()).isEqualTo(200);
+    }
+
     /** Left out in the query, so the feed still fills the page it was asked for. */
     @Test
     void theFeedLeavesAdultTitlesOutAndStillFillsItsPage() {
