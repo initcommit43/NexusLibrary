@@ -1,5 +1,6 @@
 package dev.nexus.modules.film;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import static dev.nexus.core.adapter.Payloads.string;
 
 import dev.nexus.core.domain.Provider;
@@ -90,7 +91,7 @@ public class SimklOAuthService {
         Map<String, Object> token = postJson(body);
         String accessToken = string(token.get("access_token"));
         if (accessToken == null) {
-            throw new SimklUnavailableException("Simkl returned no access token");
+            throw new UpstreamUnavailableException("Simkl", "Simkl returned no access token");
         }
 
         return new Connection(username(accessToken), accessToken);
@@ -113,7 +114,7 @@ public class SimklOAuthService {
                     .accept(MediaType.APPLICATION_JSON)
                     .exchange((request, response) -> {
                         if (response.getStatusCode().isError()) {
-                            throw new SimklUnavailableException(
+                            throw new UpstreamUnavailableException("Simkl",
                                     "Simkl responded with " + response.getStatusCode().value());
                         }
                         return (Map<String, Object>) response.bodyTo(Map.class);
@@ -123,11 +124,11 @@ public class SimklOAuthService {
                     ? string(user.get("name"))
                     : null;
             if (name == null) {
-                throw new SimklUnavailableException("Simkl did not identify the account");
+                throw new UpstreamUnavailableException("Simkl", "Simkl did not identify the account");
             }
             return name;
         } catch (RestClientException e) {
-            throw new SimklUnavailableException("Simkl request failed", e);
+            throw new UpstreamUnavailableException("Simkl", "Simkl request failed", e);
         }
     }
 
@@ -144,14 +145,14 @@ public class SimklOAuthService {
                     .exchange((request, res) -> {
                         HttpStatusCode status = res.getStatusCode();
                         if (status.isError()) {
-                            throw new SimklUnavailableException("Simkl responded with " + status.value());
+                            throw new UpstreamUnavailableException("Simkl", "Simkl responded with " + status.value());
                         }
                         return (Map<String, Object>) res.bodyTo(Map.class);
                     });
 
             return response == null ? Map.of() : response;
         } catch (RestClientException e) {
-            throw new SimklUnavailableException("Simkl request failed", e);
+            throw new UpstreamUnavailableException("Simkl", "Simkl request failed", e);
         }
     }
 

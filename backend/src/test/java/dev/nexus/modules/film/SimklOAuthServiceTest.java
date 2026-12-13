@@ -8,6 +8,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import dev.nexus.core.security.OAuthStateMismatchException;
 import dev.nexus.core.security.OAuthStateStore;
 import java.time.Duration;
@@ -152,7 +153,7 @@ class SimklOAuthServiceTest {
         server.expect(requestTo(Matchers.startsWith("https://simkl.test/oauth/token")))
                 .andRespond(withSuccess("{\"error\":\"invalid_grant\"}", MediaType.APPLICATION_JSON));
 
-        assertThatExceptionOfType(SimklUnavailableException.class)
+        assertThatExceptionOfType(UpstreamUnavailableException.class)
                 .isThrownBy(() -> oauth.exchangeCode(USER, "stale-code", state, REDIRECT));
     }
 

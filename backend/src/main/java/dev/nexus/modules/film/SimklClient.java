@@ -1,14 +1,12 @@
 package dev.nexus.modules.film;
 
 import dev.nexus.core.domain.ExternalAccount;
-import dev.nexus.core.web.OutboundRateLimiter;
+import dev.nexus.core.web.UpstreamClient;
 import java.util.List;
 import java.util.Map;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
 /**
  * Speaks Simkl's API — the read-only slice of it, as the reader themselves.
@@ -31,14 +29,15 @@ public class SimklClient {
     private static final String MOVIES = "/sync/all-items/movies?extended=full";
     private static final String SHOWS = "/sync/all-items/shows?extended=full";
 
-    private final RestClient restClient;
+    private final UpstreamClient upstream;
     private final SimklProperties properties;
-    private final OutboundRateLimiter rateLimiter;
 
     public SimklClient(RestClient.Builder builder, SimklProperties properties) {
-        this.restClient = builder.build();
+        this.upstream = UpstreamClient.forService("Simkl", builder.build(), properties.requestsPerSecond())
+                .onStatus(401, SimklClient::revoked)
+                .onStatus(403, SimklClient::revoked)
+                .build();
         this.properties = properties;
-        this.rateLimiter = new OutboundRateLimiter(properties.requestsPerSecond());
     }
 
     /** The films on someone's shelf, whatever state each is in. */
@@ -55,39 +54,27 @@ public class SimklClient {
         if (!properties.canConnectAccounts()) {
             throw new SimklNotConfiguredException();
         }
-        rateLimiter.acquire();
+        Map<String, Object> body = upstream.fetch(rest -> rest.get()
+                        .uri(properties.apiBaseUrl() + path + "&" + properties.identifyingParams())
+                        .headers(headers -> {
+                            headers.set("Authorization", "Bearer " + account.getAccessToken());
+                            headers.set("User-Agent", properties.userAgent());
+                        })
+                        .accept(MediaType.APPLICATION_JSON))
+                .orElse(Map.of());
 
-        try {
-            Map<String, Object> body = restClient
-                    .get()
-                    .uri(properties.apiBaseUrl() + path + "&" + properties.identifyingParams())
-                    .headers(headers -> {
-                        headers.set("Authorization", "Bearer " + account.getAccessToken());
-                        headers.set("User-Agent", properties.userAgent());
-                    })
-                    .accept(MediaType.APPLICATION_JSON)
-                    .exchange((request, response) -> {
-                        HttpStatusCode status = response.getStatusCode();
-                        if (status.value() == 401 || status.value() == 403) {
-                            // Revoked, not expired: no refresh exists that could mend this.
-                            throw new SimklReconnectRequiredException();
-                        }
-                        if (status.isError()) {
-                            throw new SimklUnavailableException("Simkl responded with " + status.value());
-                        }
-                        return (Map<String, Object>) response.bodyTo(Map.class);
-                    });
-
-            // An empty library answers with {}, not with an empty list under the key.
-            if (body == null || !(body.get(key) instanceof List<?> rows)) {
-                return List.of();
-            }
-            return rows.stream()
-                    .filter(Map.class::isInstance)
-                    .map(row -> (Map<String, Object>) row)
-                    .toList();
-        } catch (RestClientException e) {
-            throw new SimklUnavailableException("Simkl request failed", e);
+        // An empty library answers with {}, not with an empty list under the key.
+        if (!(body.get(key) instanceof List<?> rows)) {
+            return List.of();
         }
+        return rows.stream()
+                .filter(Map.class::isInstance)
+                .map(row -> (Map<String, Object>) row)
+                .toList();
+    }
+
+    /** Revoked, not expired: no refresh exists that could mend this. */
+    private static Object revoked(Object response) {
+        throw new SimklReconnectRequiredException();
     }
 }
