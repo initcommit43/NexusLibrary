@@ -1,5 +1,6 @@
 package dev.nexus.modules.anime;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import dev.nexus.core.domain.Provider;
 import dev.nexus.core.jobs.SyncJob;
 import dev.nexus.core.jobs.SyncProgressService;
@@ -130,7 +131,7 @@ public class AniListActivityRunner {
             if (job.getState() != SyncJob.State.COMPLETE) {
                 job.complete();
             }
-        } catch (AniListUnavailableException e) {
+        } catch (UpstreamUnavailableException e) {
             progress.stoppedAt(userId, Provider.ANILIST, SyncJob.Kind.ACTIVITY, page);
             // Every page committed on its own, so what landed stays landed.
             log.warn("AniList activity sync lost AniList for job {}", job.getId(), e);
