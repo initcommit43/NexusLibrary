@@ -36,16 +36,10 @@ import dev.nexus.auth.agreements.AgreementRejectedException;
 import dev.nexus.core.activity.ActivityNotFoundException;
 import dev.nexus.core.tracking.EntryNotFoundException;
 import dev.nexus.modules.anime.AniListNotConfiguredException;
-import dev.nexus.modules.anime.AniListUnavailableException;
-import dev.nexus.modules.books.OpenLibraryUnavailableException;
 import dev.nexus.modules.film.SimklNotConfiguredException;
 import dev.nexus.modules.film.SimklReconnectRequiredException;
-import dev.nexus.modules.film.SimklUnavailableException;
-import dev.nexus.modules.film.TmdbUnavailableException;
-import dev.nexus.modules.games.IgdbUnavailableException;
 import dev.nexus.modules.games.SteamProfileNotPublicException;
 import dev.nexus.modules.games.SteamProfilePrivateException;
-import dev.nexus.modules.games.SteamUnavailableException;
 import jakarta.validation.ConstraintViolationException;
 import java.util.HashMap;
 import java.util.Map;
@@ -355,21 +349,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     /**
      * An upstream outage is not the client's fault, and the technical detail is not their
      * business — but whose outage it is, and what the service said for itself, are. One
-     * handler for every provider, so a new module's outage speaks the same way by
-     * implementing the interface rather than by editing core.
+     * handler for every provider, keyed on the one outage class, so a new module's outage
+     * speaks the same way without core naming it.
      */
-    @ExceptionHandler({
-        IgdbUnavailableException.class,
-        AniListUnavailableException.class,
-        SteamUnavailableException.class,
-        dev.nexus.modules.anime.MalUnavailableException.class,
-        TmdbUnavailableException.class,
-        SimklUnavailableException.class,
-        OpenLibraryUnavailableException.class
-    })
-    public ResponseEntity<ApiError> handleUpstreamUnavailable(RuntimeException e) {
-        UpstreamUnavailableException down = (UpstreamUnavailableException) e;
-        log.warn("{} unavailable: {}", down.serviceName(), e.getMessage());
+    @ExceptionHandler(UpstreamUnavailableException.class)
+    public ResponseEntity<ApiError> handleUpstreamUnavailable(UpstreamUnavailableException down) {
+        log.warn("{} unavailable: {}", down.serviceName(), down.getMessage());
 
         String message = down.serviceName() + " is not answering right now. Please try again later.";
         String withWords = down.serviceSays()
