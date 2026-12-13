@@ -1,16 +1,21 @@
 package dev.nexus.modules.games;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
@@ -26,13 +31,14 @@ class IgdbClientTest {
 
     private MockRestServiceServer server;
     private IgdbClient client;
+    private IgdbAuthClient auth;
 
     @BeforeEach
     void setUp() {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
 
-        IgdbAuthClient auth = mock(IgdbAuthClient.class);
+        auth = mock(IgdbAuthClient.class);
         when(auth.accessToken()).thenReturn("test-token");
 
         client = new IgdbClient(
@@ -145,6 +151,32 @@ class IgdbClientTest {
 
         assertThat(client.findTimeToBeat("1942")).isEmpty();
 
+        server.verify();
+    }
+
+    /** An expired app token is mended here, not reported: drop it, mint another, ask again. */
+    @Test
+    void aRejectedTokenIsReplacedAndTheQueryAskedAgain() {
+        server.expect(requestTo("https://igdb.test/v4/games")).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+        server.expect(requestTo("https://igdb.test/v4/games"))
+                .andRespond(withSuccess("[{\"id\":1}]", MediaType.APPLICATION_JSON));
+
+        assertThat(client.searchGames("zelda", 5, false)).hasSize(1);
+        verify(auth).invalidate();
+        server.verify();
+    }
+
+    /** A fresh token refused too is not an expiry; asking a third time would not end differently. */
+    @Test
+    void aSecondRefusalIsAnOutage() {
+        server.expect(requestTo("https://igdb.test/v4/games")).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+        server.expect(requestTo("https://igdb.test/v4/games")).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+
+        assertThatThrownBy(() -> client.searchGames("zelda", 5, false))
+                .isInstanceOfSatisfying(UpstreamUnavailableException.class, e -> {
+                    assertThat(e.serviceName()).isEqualTo(IgdbClient.SERVICE);
+                    assertThat(e.status()).hasValue(401);
+                });
         server.verify();
     }
 }

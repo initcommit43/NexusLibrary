@@ -1,5 +1,6 @@
 package dev.nexus.modules.games;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -43,7 +44,7 @@ public class IgdbAuthClient {
 
     private void fetchToken() {
         if (!StringUtils.hasText(properties.clientId()) || !StringUtils.hasText(properties.clientSecret())) {
-            throw new IgdbUnavailableException(
+            throw new UpstreamUnavailableException(IgdbClient.SERVICE,
                     "IGDB credentials are not configured; set IGDB_CLIENT_ID and IGDB_CLIENT_SECRET");
         }
 
@@ -58,7 +59,7 @@ public class IgdbAuthClient {
                 .body(Map.class);
 
         if (response == null || response.get("access_token") == null) {
-            throw new IgdbUnavailableException("IGDB authentication returned no access token");
+            throw new UpstreamUnavailableException(IgdbClient.SERVICE, "IGDB authentication returned no access token");
         }
 
         token = response.get("access_token").toString();
