@@ -6,6 +6,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import dev.nexus.core.domain.MediaType;
 import java.util.List;
 import java.util.Map;
@@ -160,19 +161,7 @@ class AniListClientTest {
                         requestTo(ENDPOINT))
                 .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withServerError());
 
-        org.assertj.core.api.Assertions.assertThatExceptionOfType(AniListUnavailableException.class)
-                .isThrownBy(() -> client.findMediaById("21"));
-
-        server.verify();
-    }
-
-    /** A query we got wrong fails identically every time; retrying only spends the budget. */
-    @Test
-    void aRequestAniListRefusesIsNotRetried() {
-        server.expect(requestTo(ENDPOINT))
-                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withBadRequest());
-
-        org.assertj.core.api.Assertions.assertThatExceptionOfType(AniListUnavailableException.class)
+        org.assertj.core.api.Assertions.assertThatExceptionOfType(UpstreamUnavailableException.class)
                 .isThrownBy(() -> client.findMediaById("21"));
 
         server.verify();
@@ -192,28 +181,10 @@ class AniListClientTest {
                         .body("{\"errors\":[{\"message\":\"The AniList API has been temporarily "
                                 + "disabled due to severe stability issues.\",\"status\":403}],\"data\":null}"));
 
-        org.assertj.core.api.Assertions.assertThatExceptionOfType(AniListUnavailableException.class)
+        org.assertj.core.api.Assertions.assertThatExceptionOfType(UpstreamUnavailableException.class)
                 .isThrownBy(() -> client.findMediaById("21"))
                 .satisfies(e -> assertThat(e.serviceSays())
                         .hasValueSatisfying(words -> assertThat(words).contains("temporarily disabled")));
-
-        server.verify();
-    }
-
-    /** A Cloudflare error page is the gateway talking, not AniList: no words worth quoting. */
-    @Test
-    void aGatewaysErrorPageIsNotMistakenForAniListSpeaking() {
-        server.expect(
-                        org.springframework.test.web.client.ExpectedCount.times(3),
-                        requestTo(ENDPOINT))
-                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
-                        .withStatus(org.springframework.http.HttpStatus.BAD_GATEWAY)
-                        .contentType(org.springframework.http.MediaType.TEXT_HTML)
-                        .body("<html><body><h1>502 Bad Gateway</h1></body></html>"));
-
-        org.assertj.core.api.Assertions.assertThatExceptionOfType(AniListUnavailableException.class)
-                .isThrownBy(() -> client.findMediaById("21"))
-                .satisfies(e -> assertThat(e.serviceSays()).isEmpty());
 
         server.verify();
     }

@@ -12,6 +12,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import dev.nexus.core.adapter.BrowseResults;
 import dev.nexus.core.adapter.DiscoverFilters;
 import dev.nexus.core.adapter.FilterField;
@@ -114,7 +115,7 @@ class AniListFiltersTest {
     @Test
     void aFailedTagCallLeavesTheGenresStanding() {
         when(client.genres()).thenReturn(List.of("Action"));
-        when(client.tags()).thenThrow(new AniListUnavailableException("down"));
+        when(client.tags()).thenThrow(new UpstreamUnavailableException("AniList", "down"));
 
         assertThat(byId(adapter.discoverFilters(MediaType.ANIME), "genres").options())
                 .extracting(FilterField.FilterOption::value)
@@ -144,7 +145,7 @@ class AniListFiltersTest {
     /** An empty control makes the bar look broken, so a failure falls back rather than spreads. */
     @Test
     void aFailedGenreCallFallsBackToTheKnownList() {
-        when(client.genres()).thenThrow(new AniListUnavailableException("down"));
+        when(client.genres()).thenThrow(new UpstreamUnavailableException("AniList", "down"));
 
         FilterField genres = byId(adapter.discoverFilters(MediaType.ANIME), "genres");
 

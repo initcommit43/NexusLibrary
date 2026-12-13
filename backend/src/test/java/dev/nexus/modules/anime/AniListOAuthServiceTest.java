@@ -9,6 +9,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withUnauthorizedRequest;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import dev.nexus.core.security.OAuthStateMismatchException;
 import dev.nexus.core.security.OAuthStateStore;
 import java.time.Duration;
@@ -149,7 +150,7 @@ class AniListOAuthServiceTest {
         String state = stateFrom(service.authorizationUrl(USER, REDIRECT));
         server.expect(requestTo(TOKEN_URL)).andRespond(withUnauthorizedRequest());
 
-        assertThatExceptionOfType(AniListUnavailableException.class)
+        assertThatExceptionOfType(UpstreamUnavailableException.class)
                 .isThrownBy(() -> service.exchangeCode(USER, "stale-code", state, REDIRECT));
     }
 
@@ -159,7 +160,7 @@ class AniListOAuthServiceTest {
         server.expect(requestTo(TOKEN_URL))
                 .andRespond(withSuccess("{\"error\":\"invalid_grant\"}", MediaType.APPLICATION_JSON));
 
-        assertThatExceptionOfType(AniListUnavailableException.class)
+        assertThatExceptionOfType(UpstreamUnavailableException.class)
                 .isThrownBy(() -> service.exchangeCode(USER, "stale-code", state, REDIRECT));
     }
 

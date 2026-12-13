@@ -1,16 +1,14 @@
 package dev.nexus.modules.anime;
 
 import dev.nexus.core.domain.MediaType;
-import dev.nexus.core.web.OutboundRateLimiter;
+import dev.nexus.core.importing.UpstreamUnavailableException;
+import dev.nexus.core.web.UpstreamClient;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
 /**
  * Speaks AniList's GraphQL API: one endpoint, one POST per call, the query carried in the
@@ -21,8 +19,6 @@ import org.springframework.web.client.RestClientException;
  */
 @Component
 public class AniListClient {
-
-    private static final Logger log = LoggerFactory.getLogger(AniListClient.class);
 
     /** AniList caps a page at 50 rows, so callers resolve in chunks of that size. */
     static final int MAX_BATCH = 50;
@@ -314,14 +310,15 @@ public class AniListClient {
             }
             """;
 
-    private final RestClient restClient;
+    private final UpstreamClient upstream;
     private final AniListProperties properties;
-    private final OutboundRateLimiter rateLimiter;
 
     public AniListClient(RestClient.Builder builder, AniListProperties properties) {
-        this.restClient = builder.build();
+        this.upstream = UpstreamClient.forService("AniList", builder.build(), properties.requestsPerMinute() / 60.0)
+                .wordsIn(AniListClient::graphqlErrorMessage)
+                .retrying(MAX_ATTEMPTS, attempt -> Duration.ofMillis(properties.retryBackoffMs() * attempt))
+                .build();
         this.properties = properties;
-        this.rateLimiter = new OutboundRateLimiter(properties.requestsPerMinute() / 60.0);
     }
 
     public List<Map<String, Object>> searchMedia(
@@ -689,7 +686,7 @@ public class AniListClient {
         if (data.get("Viewer") instanceof Map<?, ?> viewer && viewer.get("id") instanceof Number id) {
             return id.intValue();
         }
-        throw new AniListUnavailableException("AniList did not identify the account");
+        throw new UpstreamUnavailableException("AniList", "AniList did not identify the account");
     }
 
     /** Empty when AniList has no such media; the caller treats that as nothing to add. */
@@ -726,108 +723,36 @@ public class AniListClient {
         return media instanceof Map<?, ?> found ? List.of((Map<String, Object>) found) : List.of();
     }
 
-    @SuppressWarnings("unchecked")
     private Map<String, Object> post(String query, Map<String, Object> variables) {
         return post(query, variables, null);
     }
 
-    private Map<String, Object> post(String query, Map<String, Object> variables, String accessToken) {
-        AniListUnavailableException lastFailure = null;
-
-        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-            rateLimiter.acquire();
-            try {
-                return attempt(query, variables, accessToken);
-            } catch (AniListUnavailableException e) {
-                lastFailure = e;
-                if (!e.isWorthRetrying() || attempt == MAX_ATTEMPTS) {
-                    throw e;
-                }
-                log.debug("AniList attempt {} failed ({}), retrying", attempt, e.getMessage());
-                pause(properties.retryBackoffMs() * attempt);
-            }
-        }
-
-        throw lastFailure;
-    }
-
     @SuppressWarnings("unchecked")
-    private Map<String, Object> attempt(String query, Map<String, Object> variables, String accessToken) {
-        try {
-            RestClient.RequestBodySpec request =
-                    restClient.post().uri(properties.apiUrl()).header("Accept", "application/json");
-            if (accessToken != null) {
-                request = request.header("Authorization", "Bearer " + accessToken);
-            }
-
-            Map<String, Object> body = request
-                    .body(Map.of("query", query, "variables", variables))
-                    .exchange((sent, response) -> {
-                        HttpStatusCode status = response.getStatusCode();
-                        if (status.isError()) {
-                            // A 404 for a missing title still arrives as an error status with a
-                            // GraphQL body; the caller wants an empty result, not an exception.
-                            if (status.value() == 404) {
-                                return Map.<String, Object>of();
-                            }
-                            throw new AniListUnavailableException(
-                                    "AniList responded with " + status.value(),
-                                    status.value(),
-                                    graphqlErrorMessage(response));
-                        }
-                        return (Map<String, Object>) response.bodyTo(Map.class);
-                    });
-
-            if (body == null) {
-                return Map.of();
-            }
-            return body.get("data") instanceof Map<?, ?> data ? (Map<String, Object>) data : Map.of();
-        } catch (RestClientException e) {
-            // A dropped connection is as transient as a gateway error, and as worth retrying.
-            throw new AniListUnavailableException("AniList request failed", e, true);
-        }
+    private Map<String, Object> post(String query, Map<String, Object> variables, String accessToken) {
+        // A 404 for a missing title still arrives with a GraphQL body; the client reads it
+        // as nothing found, and so does this.
+        Map<String, Object> body = upstream.fetch(rest -> {
+                    RestClient.RequestBodySpec request =
+                            rest.post().uri(properties.apiUrl()).header("Accept", "application/json");
+                    if (accessToken != null) {
+                        request = request.header("Authorization", "Bearer " + accessToken);
+                    }
+                    return request.body(Map.of("query", query, "variables", variables));
+                })
+                .orElse(Map.of());
+        return body.get("data") instanceof Map<?, ?> data ? (Map<String, Object>) data : Map.of();
     }
-
-    private void pause(long millis) {
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new AniListUnavailableException("Interrupted while waiting to retry AniList", e, false);
-        }
-    }
-
-    /** A refusal explains itself far better in the service's words than in a status code. */
-    private static final int MAX_UPSTREAM_MESSAGE_LENGTH = 300;
 
     /**
-     * AniList's own words from an error body, or null when it said nothing readable.
-     *
-     * <p>When AniList refuses on purpose it says why in a GraphQL error — "temporarily
-     * disabled due to severe stability issues", once, for weeks — and those words explain
-     * the failure better than anything written on this side could. Only a parsed GraphQL
-     * message counts: a Cloudflare error page is the gateway talking, not AniList, and
-     * repeating its HTML to a reader would be worse than silence.
+     * AniList's own words from a GraphQL error body. When it refuses on purpose it says why —
+     * "temporarily disabled due to severe stability issues", once, for weeks — and those
+     * words explain the failure better than anything written on this side could.
      */
-    private static String graphqlErrorMessage(
-            RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse response) {
-        try {
-            Map<?, ?> body = response.bodyTo(Map.class);
-            if (body == null
-                    || !(body.get("errors") instanceof List<?> errors)
-                    || errors.isEmpty()
-                    || !(errors.getFirst() instanceof Map<?, ?> error)
-                    || !(error.get("message") instanceof String message)
-                    || message.isBlank()) {
-                return null;
-            }
-            String trimmed = message.strip();
-            return trimmed.length() <= MAX_UPSTREAM_MESSAGE_LENGTH
-                    ? trimmed
-                    : trimmed.substring(0, MAX_UPSTREAM_MESSAGE_LENGTH) + "…";
-        } catch (RuntimeException e) {
-            // Not JSON at all — a gateway's error page. There are no words worth keeping.
-            return null;
-        }
+    private static Object graphqlErrorMessage(Map<String, Object> body) {
+        return body.get("errors") instanceof List<?> errors
+                        && !errors.isEmpty()
+                        && errors.getFirst() instanceof Map<?, ?> error
+                ? error.get("message")
+                : null;
     }
 }

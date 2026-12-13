@@ -2,6 +2,7 @@ package dev.nexus.modules.anime;
 
 import static dev.nexus.core.adapter.Payloads.string;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import dev.nexus.core.domain.Provider;
 import dev.nexus.core.security.OAuthStateMismatchException;
 import dev.nexus.core.security.OAuthStateStore;
@@ -82,7 +83,7 @@ public class AniListOAuthService {
 
         String accessToken = string(token.get("access_token"));
         if (accessToken == null) {
-            throw new AniListUnavailableException("AniList returned no access token");
+            throw new UpstreamUnavailableException("AniList", "AniList returned no access token");
         }
 
         Instant expiresAt = token.get("expires_in") instanceof Number seconds
@@ -98,7 +99,7 @@ public class AniListOAuthService {
                 post(properties.apiUrl(), Map.of("query", VIEWER_QUERY, "variables", Map.of()), accessToken);
 
         if (!(body.get("data") instanceof Map<?, ?> data) || !(data.get("Viewer") instanceof Map<?, ?> viewer)) {
-            throw new AniListUnavailableException("AniList did not identify the account");
+            throw new UpstreamUnavailableException("AniList", "AniList did not identify the account");
         }
 
         // The name is what a person recognises; the numeric id means nothing to them.
@@ -119,14 +120,14 @@ public class AniListOAuthService {
             Map<String, Object> response = request.body(body).exchange((req, res) -> {
                 HttpStatusCode status = res.getStatusCode();
                 if (status.isError()) {
-                    throw new AniListUnavailableException("AniList responded with " + status.value());
+                    throw new UpstreamUnavailableException("AniList", "AniList responded with " + status.value());
                 }
                 return (Map<String, Object>) res.bodyTo(Map.class);
             });
 
             return response == null ? Map.of() : response;
         } catch (RestClientException e) {
-            throw new AniListUnavailableException("AniList request failed", e);
+            throw new UpstreamUnavailableException("AniList", "AniList request failed", e);
         }
     }
 

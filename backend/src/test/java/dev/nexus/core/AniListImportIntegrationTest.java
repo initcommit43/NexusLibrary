@@ -210,7 +210,8 @@ class AniListImportIntegrationTest extends PostgresIntegrationTest {
     @Test
     void anAniListOutageIsReportedInAniListsOwnTerms() {
         when(anilistClient.findMediaByIds(anyCollection()))
-                .thenThrow(new dev.nexus.modules.anime.AniListUnavailableException(
+                .thenThrow(new dev.nexus.core.importing.UpstreamUnavailableException(
+                        "AniList",
                         "AniList responded with 403",
                         403,
                         "The AniList API has been temporarily disabled due to severe stability issues."));
