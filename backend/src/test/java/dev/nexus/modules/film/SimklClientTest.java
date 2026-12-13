@@ -7,6 +7,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import dev.nexus.core.domain.ExternalAccount;
 import dev.nexus.core.domain.Provider;
 import org.hamcrest.Matchers;
@@ -104,7 +105,7 @@ class SimklClientTest {
         server.expect(requestTo(Matchers.startsWith("https://simkl.test/sync/all-items/shows")))
                 .andRespond(withStatus(HttpStatus.BAD_GATEWAY));
 
-        assertThatExceptionOfType(SimklUnavailableException.class).isThrownBy(() -> client.shows(ACCOUNT));
+        assertThatExceptionOfType(UpstreamUnavailableException.class).isThrownBy(() -> client.shows(ACCOUNT));
     }
 
     @Test
