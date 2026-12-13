@@ -6,6 +6,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import dev.nexus.core.adapter.ImportedEntry;
 import dev.nexus.core.domain.ExternalAccount;
 import dev.nexus.core.domain.ProgressUnit;
@@ -102,7 +103,7 @@ class SteamLibraryImportAdapterTest {
         SteamLibraryImportAdapter unconfigured = new SteamLibraryImportAdapter(
                 RestClient.builder(), new SteamProperties("", "https://steam.test", "https://steam.test/openid/login", 1000));
 
-        assertThatExceptionOfType(SteamUnavailableException.class)
+        assertThatExceptionOfType(UpstreamUnavailableException.class)
                 .isThrownBy(() -> unconfigured.pullLibrary(ACCOUNT));
     }
 

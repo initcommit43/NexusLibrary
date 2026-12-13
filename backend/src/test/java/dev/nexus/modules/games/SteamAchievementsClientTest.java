@@ -6,6 +6,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -129,12 +130,23 @@ class SteamAchievementsClientTest {
                 .isThrownBy(() -> client.fetch(APP_ID, STEAM_ID));
     }
 
+    /** Steam not answering at all is an outage: waiting minutes for a rate limit will not fix it. */
+    @Test
+    void sustainedServerErrorsAreAnOutageNotThrottling() {
+        server.expect(ExpectedCount.manyTimes(), requestTo(Matchers.any(String.class)))
+                .andRespond(withStatus(HttpStatus.BAD_GATEWAY));
+
+        assertThatExceptionOfType(UpstreamUnavailableException.class)
+                .isThrownBy(() -> client.fetch(APP_ID, STEAM_ID))
+                .satisfies(e -> assertThat(e.serviceName()).isEqualTo("Steam"));
+    }
+
     @Test
     void aMissingApiKeyIsReportedBeforeAnyRequest() {
         SteamAchievementsClient unconfigured = new SteamAchievementsClient(
                 RestClient.builder(), new SteamProperties("", "https://steam.test", "https://steam.test/openid", 1000));
 
-        assertThatExceptionOfType(SteamUnavailableException.class)
+        assertThatExceptionOfType(UpstreamUnavailableException.class)
                 .isThrownBy(() -> unconfigured.fetch(APP_ID, STEAM_ID));
     }
 

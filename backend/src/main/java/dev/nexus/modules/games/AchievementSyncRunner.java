@@ -1,5 +1,6 @@
 package dev.nexus.modules.games;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import dev.nexus.core.jobs.SyncJob;
 import java.util.List;
 import org.slf4j.Logger;
@@ -45,7 +46,7 @@ public class AchievementSyncRunner {
             // than implying the whole run was lost.
             job.fail("Steam started rate limiting. Progress so far has been saved — run it "
                     + "again in a few minutes to finish the rest.");
-        } catch (SteamUnavailableException e) {
+        } catch (UpstreamUnavailableException e) {
             // An outage, not a fault to retry into: each game commits on its own, so what
             // landed stays landed and the honest advice is to wait, not to try again now.
             log.warn("Achievement sync lost Steam for job {}", job.getId(), e);
