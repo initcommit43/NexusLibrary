@@ -1,12 +1,15 @@
 package dev.nexus.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
+import dev.nexus.core.importing.UpstreamUnavailableException;
 import dev.nexus.modules.books.OpenLibraryClient;
-import dev.nexus.modules.books.OpenLibraryUnavailableException;
+import dev.nexus.modules.film.TmdbClient;
 import dev.nexus.support.AuthenticatedTest;
 import dev.nexus.support.HttpTestClient;
 import dev.nexus.support.HttpTestClient.Response;
@@ -25,6 +28,9 @@ class UpstreamOutageIntegrationTest extends PostgresIntegrationTest {
     @MockitoBean
     OpenLibraryClient openLibraryClient;
 
+    @MockitoBean
+    TmdbClient tmdbClient;
+
     private HttpTestClient http;
     private String token;
 
@@ -35,14 +41,31 @@ class UpstreamOutageIntegrationTest extends PostgresIntegrationTest {
         token = AuthenticatedTest.registerAndGetToken(http, "reader@example.com", "reader");
     }
 
+    private Response search(String mediaType) {
+        return http.get("/catalog/search?mediaType=" + mediaType + "&q=dune", "Authorization", "Bearer " + token);
+    }
+
     @Test
     void anOpenLibraryOutageIsReportedAsThatServiceBeingDown() {
         when(openLibraryClient.search(anyString(), anyInt()))
-                .thenThrow(new OpenLibraryUnavailableException("Open Library responded with 502"));
+                .thenThrow(new UpstreamUnavailableException("Open Library", "Open Library responded with 502"));
 
-        Response response = http.get("/catalog/search?mediaType=BOOK&q=dune", "Authorization", "Bearer " + token);
+        Response response = search("BOOK");
 
         assertThat(response.status()).isEqualTo(503);
         assertThat(response.body()).containsEntry("unavailableService", "Open Library");
+    }
+
+    /** The service's own words travel to the reader; it explains itself better than a status code. */
+    @Test
+    void anOutageQuotesWhatTheServiceSaidForItself() {
+        when(tmdbClient.search(any(), anyString(), anyInt(), anyBoolean()))
+                .thenThrow(new UpstreamUnavailableException("TMDB", "TMDB responded with 401", 401, "Invalid API key"));
+
+        Response response = search("MOVIE");
+
+        assertThat(response.status()).isEqualTo(503);
+        assertThat(response.body()).containsEntry("unavailableService", "TMDB");
+        assertThat(String.valueOf(response.body().get("message"))).contains("Invalid API key");
     }
 }
