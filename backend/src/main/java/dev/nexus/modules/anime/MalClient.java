@@ -2,7 +2,8 @@ package dev.nexus.modules.anime;
 
 import dev.nexus.core.domain.ExternalAccount;
 import dev.nexus.core.importing.ExternalAccountService;
-import dev.nexus.core.web.OutboundRateLimiter;
+import dev.nexus.core.importing.UpstreamUnavailableException;
+import dev.nexus.core.web.UpstreamClient;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
@@ -13,7 +14,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
@@ -37,6 +37,8 @@ public class MalClient {
     /** MAL caps list pages at 100 rows. */
     static final int PAGE_SIZE = 100;
 
+    static final String SERVICE = "MyAnimeList";
+
     private static final int MAX_ATTEMPTS = 3;
 
     /** Refresh this long before actual expiry, not exactly at it: clocks disagree. */
@@ -46,22 +48,27 @@ public class MalClient {
     static final String MANGA_FIELDS =
             "alternative_titles,num_chapters,num_volumes,list_status{start_date,finish_date}";
 
-    private final RestClient restClient;
+    private final UpstreamClient upstream;
     private final MalProperties properties;
     private final MalOAuthService oauth;
     private final ExternalAccountService accounts;
-    private final OutboundRateLimiter rateLimiter;
 
     public MalClient(
             RestClient.Builder builder,
             MalProperties properties,
             MalOAuthService oauth,
             ExternalAccountService accounts) {
-        this.restClient = builder.build();
+        this.upstream = UpstreamClient.forService(SERVICE, builder.build(), properties.requestsPerSecond())
+                .retrying(MAX_ATTEMPTS, attempt -> Duration.ofMillis(properties.retryBackoffMs() * attempt))
+                // A rejected token mid-run means it was revoked or died under us; retrying
+                // with the same token cannot end differently.
+                .onStatus(401, response -> {
+                    throw new MalReconnectRequiredException();
+                })
+                .build();
         this.properties = properties;
         this.oauth = oauth;
         this.accounts = accounts;
-        this.rateLimiter = new OutboundRateLimiter(properties.requestsPerSecond());
     }
 
     /** Every row of the reader's anime list, page after page until MAL stops offering more. */
@@ -115,7 +122,7 @@ public class MalClient {
         MalOAuthService.Tokens fresh;
         try {
             fresh = oauth.refresh(account.getRefreshToken());
-        } catch (MalUnavailableException e) {
+        } catch (UpstreamUnavailableException e) {
             // A refused refresh is a dead link; only going through approval again mends it.
             throw new MalReconnectRequiredException();
         }
@@ -148,62 +155,14 @@ public class MalClient {
                 .toUri();
     }
 
-    @SuppressWarnings("unchecked")
     private Map<String, Object> get(URI uri, String accessToken) {
         if (!properties.canConnectAccounts()) {
             throw new MalNotConfiguredException();
         }
-
-        MalUnavailableException lastFailure = null;
-
-        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-            rateLimiter.acquire();
-            try {
-                Map<String, Object> body = restClient
-                        .get()
+        return upstream.fetch(rest -> rest.get()
                         .uri(uri)
                         .header("Authorization", "Bearer " + accessToken)
-                        .header("Accept", "application/json")
-                        .exchange((request, response) -> {
-                            int status = response.getStatusCode().value();
-                            // A rejected token mid-run means it was revoked or died under
-                            // us; retrying with the same token cannot end differently.
-                            if (status == 401) {
-                                throw new MalReconnectRequiredException();
-                            }
-                            if (response.getStatusCode().isError()) {
-                                throw new MalUnavailableException("MyAnimeList responded with " + status);
-                            }
-                            return (Map<String, Object>) response.bodyTo(Map.class);
-                        });
-                return body == null ? Map.of() : body;
-            } catch (MalUnavailableException e) {
-                lastFailure = e;
-                if (attempt == MAX_ATTEMPTS) {
-                    throw e;
-                }
-                log.debug("MAL attempt {} failed ({}), retrying", attempt, e.getMessage());
-                pause(properties.retryBackoffMs() * attempt);
-            } catch (RestClientException e) {
-                // A dropped connection is as transient as a gateway error.
-                lastFailure = new MalUnavailableException("MyAnimeList request failed", e);
-                if (attempt == MAX_ATTEMPTS) {
-                    throw lastFailure;
-                }
-                log.debug("MAL attempt {} failed ({}), retrying", attempt, e.getMessage());
-                pause(properties.retryBackoffMs() * attempt);
-            }
-        }
-
-        throw lastFailure;
-    }
-
-    private void pause(long millis) {
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new MalUnavailableException("Interrupted while waiting to retry MyAnimeList", e);
-        }
+                        .header("Accept", "application/json"))
+                .orElse(Map.of());
     }
 }
